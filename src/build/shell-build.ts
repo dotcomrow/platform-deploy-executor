@@ -1,4 +1,4 @@
-import { appendFile, cp, mkdir, readFile, readdir, rm, stat } from "node:fs/promises";
+import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { config } from "../config.js";
 import { runCommand } from "../lib/command.js";
@@ -139,17 +139,21 @@ async function installOpenObserveRumBundle(options: {
     throw new Error(`Failed to cache @openobserve/browser-rum@${version}.`);
   }
 
-  const extractDir = join(cacheDir, "extract", version);
-  await rm(extractDir, { recursive: true, force: true });
-  await mkdir(extractDir, { recursive: true });
-  await runCommand("tar", ["-xzf", tarball, "-C", extractDir], {
-    logFile: options.logFile,
-    secrets: options.secrets
-  });
+  const extractRoot = join(cacheDir, "extract");
+  await mkdir(extractRoot, { recursive: true });
+  const extractDir = await mkdtemp(join(extractRoot, `${version.replace(/[^A-Za-z0-9._-]+/g, "-")}-`));
+  try {
+    await runCommand("tar", ["-xzf", tarball, "-C", extractDir], {
+      logFile: options.logFile,
+      secrets: options.secrets
+    });
 
-  const bundle = join(extractDir, "package", "bundle", "openobserve-rum.js");
-  await stat(bundle);
-  await cp(bundle, destinationFile);
+    const bundle = join(extractDir, "package", "bundle", "openobserve-rum.js");
+    await stat(bundle);
+    await cp(bundle, destinationFile);
+  } finally {
+    await rm(extractDir, { recursive: true, force: true });
+  }
 }
 
 async function findRumTarball(cacheDir: string, version: string): Promise<string> {
