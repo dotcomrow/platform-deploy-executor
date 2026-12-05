@@ -126,6 +126,7 @@ export class TerraformCloudProvider implements DeployStepProvider {
           metadata,
           environment: step.target,
           sourceRepository: request.source_repository,
+          appKey: request.app_key,
           githubRepository: request.github_repository,
           githubToken: secrets.githubToken,
           githubApiBase: request.github_api_base || config.githubApiBase,
