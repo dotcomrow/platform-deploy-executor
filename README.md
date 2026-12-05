@@ -41,6 +41,13 @@ A stalled or timed-out run is canceled and allowed to reach a terminal state
 before the executor creates the next configured retry, preventing a blocked
 workspace from accumulating duplicate runs.
 
+When a checked-out shell repository provides
+`scripts/generate-release-metadata.mjs`, the executor fetches its release tags,
+generates `public/release-metadata.json` before the OpenNext build, and publishes
+an idempotent `shell-build-<version>` GitHub release after the target Terraform
+apply succeeds. Production and preview deployments use separate version prefixes
+and comparison baselines; preview releases are marked as prereleases.
+
 Health and contract endpoints:
 
 - `GET /healthz`
