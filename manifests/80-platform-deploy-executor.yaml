@@ -142,7 +142,7 @@ spec:
   template:
     metadata:
       annotations:
-        platform.suncoast.systems/restart-revision: "2026-11-28-rum-extraction-race"
+        platform.suncoast.systems/restart-revision: "2026-12-05-shell-release-history"
         reloader.stakater.com/auto: "true"
       labels:
         app: platform-deploy-executor
@@ -167,7 +167,7 @@ spec:
             - name: vault-secrets
               mountPath: /vault-secrets
         - name: platform-deploy-executor
-          image: "ghcr.io/dotcomrow/platform-deploy-executor:ts-20261128-045746"
+          image: "ghcr.io/dotcomrow/platform-deploy-executor:ts-20261205-204253"
           imagePullPolicy: Always
           resources:
             requests:
