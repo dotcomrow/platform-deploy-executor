@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { tail } from "../lib/command.js";
 import { asBoolean } from "../lib/json.js";
 import { buildMetadata, buildShellArtifacts } from "../build/shell-build.js";
+import { prepareShellReleaseMetadata, publishShellBuildRelease } from "../releases/shell-release.js";
 import { checkoutSource } from "../source/git-source.js";
 import { deleteAuthGatewayRegistration } from "./auth-gateway.js";
 import { uploadOpenObserveSourceMaps } from "./openobserve-sourcemaps.js";
@@ -117,7 +118,20 @@ export class TerraformCloudProvider implements DeployStepProvider {
         githubToken: secrets.githubToken,
         logFile
       });
-      const metadata = buildMetadata(ref, request.operation_id, checkout.commit);
+      const metadata = buildMetadata(step.target === "preview" ? "preview" : "prod", request.operation_id, checkout.commit);
+      const shellRelease = step.action === "deploy"
+        ? await prepareShellReleaseMetadata({
+          sourceDir,
+          operationDir,
+          metadata,
+          environment: step.target,
+          sourceRepository: request.source_repository,
+          githubRepository: request.github_repository,
+          githubToken: secrets.githubToken,
+          githubApiBase: request.github_api_base || config.githubApiBase,
+          secrets: secrets.redactedValues
+        })
+        : null;
       const shouldStageOpenObserveSourceMaps = step.action === "deploy"
         && asBoolean(request.openobserve_sourcemaps_enabled, config.defaultOpenObserveSourceMapsEnabled);
       await stage(step.action === "destroy" ? "building shell artifacts for Terraform destroy plan" : "building shell artifacts", {
@@ -164,6 +178,27 @@ export class TerraformCloudProvider implements DeployStepProvider {
           activeRunAttempt = attempt;
         }
       });
+
+      let shellReleasePublication: Record<string, unknown> | null = null;
+      if (step.action === "deploy" && shellRelease) {
+        await stage(`publishing shell build release ${shellRelease.tag}`, {
+          github_repository: shellRelease.repository,
+          github_shell_release_tag: shellRelease.tag,
+          github_shell_release_version: shellRelease.version
+        });
+        shellReleasePublication = await publishShellBuildRelease({
+          artifacts: shellRelease,
+          githubApiBase: request.github_api_base || config.githubApiBase,
+          githubToken: secrets.githubToken,
+          targetCommitish: ref
+        });
+        await stage(`published shell build release ${shellRelease.tag}`, {
+          github_repository: shellRelease.repository,
+          github_shell_release_tag: shellRelease.tag,
+          github_shell_release_version: shellRelease.version,
+          github_shell_release: shellReleasePublication
+        });
+      }
 
       let openObserveSourceMapsUpload: Record<string, unknown> | null = null;
       if (step.action === "deploy" && buildArtifacts.openObserveSourceMapsStaged && buildArtifacts.openObserveSourceMapsArchivePath) {
@@ -218,6 +253,12 @@ export class TerraformCloudProvider implements DeployStepProvider {
         openobserve_sourcemaps_requested: buildArtifacts.openObserveSourceMapsRequested,
         openobserve_sourcemaps_staged: buildArtifacts.openObserveSourceMapsStaged,
         openobserve_sourcemaps_tfc_upload_enabled: false,
+        ...(shellReleasePublication ? {
+          github_repository: shellRelease?.repository,
+          github_shell_release_tag: shellRelease?.tag,
+          github_shell_release_version: shellRelease?.version,
+          github_shell_release: shellReleasePublication
+        } : {}),
         ...(openObserveSourceMapsUpload ? { openobserve_sourcemaps_upload: openObserveSourceMapsUpload } : {}),
         ...(authGatewayDelete ? { auth_gateway_delete: authGatewayDelete } : {}),
         ...(workspaceDelete ? { terraform_workspace_delete: workspaceDelete } : {}),
