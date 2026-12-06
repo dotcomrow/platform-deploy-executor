@@ -30,7 +30,7 @@ function json(response: ServerResponse, statusCode: number, body: unknown): void
   response.end(JSON.stringify(body));
 }
 
-test("publishes and replaces an existing metadata asset idempotently", async () => {
+test("dispatches the isolated release workflow and waits for success", async () => {
   const directory = await mkdtemp(join(tmpdir(), "platform-deploy-shell-release-"));
   await writeFile(join(directory, "fixture-marker"), "release test", "utf8");
 
@@ -38,26 +38,20 @@ test("publishes and replaces an existing metadata asset idempotently", async () 
   const server = createServer(async (request, response) => {
     const body = await readRequestBody(request);
     requests.push({ method: request.method ?? "", path: request.url ?? "", body: body.toString("utf8") });
-    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-    if (request.method === "GET" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/releases/tags/shell-build-preview-test") {
-      json(response, 200, { id: 42, upload_url: `${base}/uploads/42/assets{?name,label}` });
+    if (request.method === "POST" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/actions/workflows/publish-shell-release.yml/dispatches") {
+      json(response, 200, {
+        workflow_run_id: 42,
+        html_url: "https://github.com/dotcomrow/cloudflare-shell-template-app/actions/runs/42"
+      });
       return;
     }
-    if (request.method === "PATCH" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/releases/42") {
-      json(response, 200, { id: 42, upload_url: `${base}/uploads/42/assets{?name,label}` });
-      return;
-    }
-    if (request.method === "GET" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/releases/42/assets?per_page=100") {
-      json(response, 200, [{ id: 99, name: "release-metadata.json" }]);
-      return;
-    }
-    if (request.method === "DELETE" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/releases/assets/99") {
-      response.writeHead(204);
-      response.end();
-      return;
-    }
-    if (request.method === "POST" && request.url === "/uploads/42/assets?name=release-metadata.json") {
-      json(response, 201, { id: 100, name: "release-metadata.json" });
+    if (request.method === "GET" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/actions/runs/42") {
+      json(response, 200, {
+        id: 42,
+        status: "completed",
+        conclusion: "success",
+        html_url: "https://github.com/dotcomrow/cloudflare-shell-template-app/actions/runs/42"
+      });
       return;
     }
     json(response, 404, { message: "not found" });
@@ -68,11 +62,12 @@ test("publishes and replaces an existing metadata asset idempotently", async () 
   assert.ok(address && typeof address !== "string");
 
   const artifacts: ShellReleaseArtifacts = {
+    appKey: "www",
+    commit: "abcdef123456",
     environment: "preview",
-    metadataJson: '{"schemaVersion":1,"version":"preview-test"}\n',
-    notes: "# Shell preview-test\n",
     repository: "dotcomrow/cloudflare-shell-template-app",
     tag: "shell-build-preview-test",
+    timestamp: "2026-12-05T20:00:00Z",
     version: "preview-test"
   };
 
@@ -81,14 +76,24 @@ test("publishes and replaces an existing metadata asset idempotently", async () 
       artifacts,
       githubApiBase: `http://127.0.0.1:${address.port}`,
       githubToken: "test-token",
-      targetCommitish: "prod"
+      targetCommitish: "prod",
+      pollIntervalMs: 1,
+      timeoutMs: 1_000
     });
 
-    assert.equal(result.releaseId, 42);
+    assert.equal(result.workflowRunId, 42);
     assert.equal(result.tag, "shell-build-preview-test");
-    assert.equal(requests.some((entry) => entry.method === "PATCH" && entry.body.includes('"prerelease":true')), true);
-    assert.equal(requests.some((entry) => entry.method === "DELETE" && entry.path.endsWith("/assets/99")), true);
-    assert.equal(requests.some((entry) => entry.method === "POST" && entry.path.includes("release-metadata.json")), true);
+    const dispatch = requests.find((entry) => entry.method === "POST");
+    assert.ok(dispatch);
+    const payload = JSON.parse(dispatch.body);
+    assert.equal(payload.ref, "prod");
+    assert.deepEqual(payload.inputs, {
+      app_key: "www",
+      build_version: "preview-test",
+      build_commit: "abcdef123456",
+      build_timestamp: "2026-12-05T20:00:00Z",
+      deployment_environment: "preview"
+    });
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }

@@ -66,6 +66,11 @@ Health and contract endpoints:
 - `GITHUB_APP_ID_VAULT_PATH`: defaults to `secret/data/platform-deploy-service/github`
 - `GITHUB_APP_INSTALLATION_ID_VAULT_PATH`: defaults to `secret/data/platform-deploy-service/github`
 - `GITHUB_APP_PRIVATE_KEY_VAULT_PATH`: defaults to `secret/data/platform-deploy-service/github`
+- The dedicated shell GitHub App requires repository `Contents: read` to check
+  out the private shell source and `Actions: read and write` to dispatch and
+  monitor only `publish-shell-release.yml`. It does not require `Contents:
+  write` or `Workflows: write`; the executor never enables or disables
+  workflows.
 - `TFE_TOKEN_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`
 - `TFE_AGENT_POOL_ID_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`
 - `TFE_ORGANIZATION_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`

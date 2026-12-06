@@ -1,6 +1,5 @@
 import { appendFile, readFile, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
-import { request as undiciRequest } from "undici";
 import { config } from "../config.js";
 import { httpErrorMessage, httpJson } from "../lib/http.js";
 import { truncate } from "../lib/json.js";
@@ -8,37 +7,44 @@ import { runCommand } from "../lib/command.js";
 import { parseGitHubFullName } from "../source/git-source.js";
 import type { BuildMetadata } from "../build/shell-build.js";
 
-const GITHUB_API_VERSION = "2022-11-28";
+const GITHUB_API_VERSION = "2026-03-10";
 const USER_AGENT = "suncoast-platform-deploy-executor";
+const SHELL_RELEASE_WORKFLOW = "publish-shell-release.yml";
 
 type ReleaseEnvironment = "production" | "preview";
 
-type GitHubRelease = {
-  id?: number;
-  upload_url?: string;
+type GitHubWorkflowDispatch = {
+  workflow_run_id?: number;
+  run_url?: string;
+  html_url?: string;
 };
 
-type GitHubReleaseAsset = {
+type GitHubWorkflowRun = {
   id?: number;
-  name?: string;
+  status?: string;
+  conclusion?: string | null;
+  html_url?: string;
 };
 
 export type ShellReleaseArtifacts = {
+  appKey: string;
+  commit: string;
   environment: ReleaseEnvironment;
-  metadataJson: string;
-  notes: string;
   repository: string;
   tag: string;
+  timestamp: string;
   version: string;
 };
 
 export type ShellReleasePublication = {
-  assetName: "release-metadata.json";
+  conclusion: "success";
   environment: ReleaseEnvironment;
-  releaseId: number;
   repository: string;
   tag: string;
   version: string;
+  workflowFile: typeof SHELL_RELEASE_WORKFLOW;
+  workflowRunId: number;
+  workflowRunUrl: string;
 };
 
 export async function prepareShellReleaseMetadata(options: {
@@ -47,6 +53,7 @@ export async function prepareShellReleaseMetadata(options: {
   metadata: BuildMetadata;
   environment: ReleaseEnvironment;
   sourceRepository: string;
+  appKey: string;
   githubRepository?: string;
   githubToken?: string;
   githubApiBase: string;
@@ -81,7 +88,8 @@ export async function prepareShellReleaseMetadata(options: {
   const contextPath = trustedChildPath(operationDir, "shell-release-context.json");
   const promptPath = trustedChildPath(operationDir, "shell-release-prompt.txt");
   const notesPath = trustedChildPath(operationDir, "shell-release-notes.md");
-  const metadataPath = trustedChildPath(sourceDir, "public", "release-metadata.json");
+  const metadataPath = trustedChildPath(operationDir, "shell-release-private-metadata.json");
+  const publicMetadataPath = trustedChildPath(sourceDir, "public", "release-metadata.json");
   const gitAuthArgs = githubGitAuthArgs(options.githubToken);
   const secrets = [...(options.secrets ?? []), options.githubToken];
 
@@ -106,6 +114,7 @@ export async function prepareShellReleaseMetadata(options: {
     APP_BUILD_VERSION: options.metadata.version,
     APP_BUILD_COMMIT: options.metadata.commit,
     APP_BUILD_TIMESTAMP: options.metadata.timestamp,
+    APP_KEY: options.appKey,
     RELEASE_ENVIRONMENT: releaseEnvironment,
     GITHUB_REPOSITORY: repository,
     GITHUB_SERVER_URL: serverUrl
@@ -131,6 +140,8 @@ export async function prepareShellReleaseMetadata(options: {
     contextPath,
     "--metadata-output",
     metadataPath,
+    "--public-metadata-output",
+    publicMetadataPath,
     "--notes-output",
     notesPath
   ], {
@@ -140,9 +151,8 @@ export async function prepareShellReleaseMetadata(options: {
     secrets
   });
 
-  const metadataJson = await readFile(metadataPath, "utf8");
-  const notes = await readFile(notesPath, "utf8");
-  const generated = JSON.parse(metadataJson) as Record<string, unknown>;
+  const generated = JSON.parse(await readFile(metadataPath, "utf8")) as Record<string, unknown>;
+  const publicMetadata = JSON.parse(await readFile(publicMetadataPath, "utf8")) as Record<string, unknown>;
   if (
     generated.schemaVersion !== 1
     || generated.version !== options.metadata.version
@@ -153,15 +163,29 @@ export async function prepareShellReleaseMetadata(options: {
   ) {
     throw new Error("Generated shell release metadata failed validation.");
   }
+  if (
+    publicMetadata.schemaVersion !== 1
+    || publicMetadata.version !== options.metadata.version
+    || publicMetadata.environment !== releaseEnvironment
+    || publicMetadata.appKey !== options.appKey
+    || typeof publicMetadata.summary !== "string"
+    || !Array.isArray(publicMetadata.commits)
+    || "commit" in publicMetadata
+    || "baseRef" in publicMetadata
+    || "compareUrl" in publicMetadata
+  ) {
+    throw new Error("Generated public shell release metadata failed validation.");
+  }
 
   const tag = `shell-build-${options.metadata.version}`;
   await appendFile(logFile, `[executor] Prepared shell release metadata for ${tag}.\n`, "utf8");
   return {
+    appKey: options.appKey,
+    commit: options.metadata.commit,
     environment: releaseEnvironment,
-    metadataJson,
-    notes,
     repository,
     tag,
+    timestamp: options.metadata.timestamp,
     version: options.metadata.version
   };
 }
@@ -171,6 +195,8 @@ export async function publishShellBuildRelease(options: {
   githubApiBase: string;
   githubToken: string;
   targetCommitish: string;
+  pollIntervalMs?: number;
+  timeoutMs?: number;
 }): Promise<ShellReleasePublication> {
   if (!options.githubToken) {
     throw new Error("GitHub authentication is required to publish the shell build release.");
@@ -179,86 +205,57 @@ export async function publishShellBuildRelease(options: {
   let apiBase = options.githubApiBase;
   while (apiBase.endsWith("/")) apiBase = apiBase.slice(0, -1);
   const encodedRepository = options.artifacts.repository.split("/").map(encodeURIComponent).join("/");
-  const encodedTag = encodeURIComponent(options.artifacts.tag);
-  const releasePayload = {
-    tag_name: options.artifacts.tag,
-    target_commitish: options.targetCommitish,
-    name: `Shell ${options.artifacts.version}`,
-    body: options.artifacts.notes,
-    draft: false,
-    prerelease: options.artifacts.environment === "preview"
-  };
   const headers = githubHeaders(options.githubToken);
-  const releaseByTagUrl = `${apiBase}/repos/${encodedRepository}/releases/tags/${encodedTag}`;
-  const existing = await httpJson<GitHubRelease>(releaseByTagUrl, { headers, timeoutMs: 30_000 });
-  let release: GitHubRelease;
-
-  if (existing.statusCode === 404) {
-    const created = await httpJson<GitHubRelease>(`${apiBase}/repos/${encodedRepository}/releases`, {
-      method: "POST",
-      headers,
-      body: releasePayload,
-      timeoutMs: 30_000
-    });
-    expectGitHubSuccess(created, `create shell build release ${options.artifacts.tag}`);
-    release = created.payload;
-  } else {
-    expectGitHubSuccess(existing, `read shell build release ${options.artifacts.tag}`);
-    const releaseId = requireReleaseId(existing.payload);
-    const updated = await httpJson<GitHubRelease>(`${apiBase}/repos/${encodedRepository}/releases/${releaseId}`, {
-      method: "PATCH",
-      headers,
-      body: releasePayload,
-      timeoutMs: 30_000
-    });
-    expectGitHubSuccess(updated, `update shell build release ${options.artifacts.tag}`);
-    release = updated.payload;
-  }
-
-  const releaseId = requireReleaseId(release);
-  const assets = await httpJson<GitHubReleaseAsset[]>(
-    `${apiBase}/repos/${encodedRepository}/releases/${releaseId}/assets?per_page=100`,
-    { headers, timeoutMs: 30_000 }
-  );
-  expectGitHubSuccess(assets, `list assets for shell build release ${options.artifacts.tag}`);
-  for (const asset of Array.isArray(assets.payload) ? assets.payload : []) {
-    if (asset.name !== "release-metadata.json" || !asset.id) continue;
-    const deleted = await httpJson<unknown>(
-      `${apiBase}/repos/${encodedRepository}/releases/assets/${asset.id}`,
-      { method: "DELETE", headers, timeoutMs: 30_000 }
-    );
-    expectGitHubSuccess(deleted, `replace metadata asset for shell build release ${options.artifacts.tag}`);
-  }
-
-  const uploadBase = typeof release.upload_url === "string" ? release.upload_url.split("{")[0] : "";
-  if (!uploadBase) {
-    throw new Error("GitHub shell release response did not include an asset upload URL.");
-  }
-  const assetBody = Buffer.from(options.artifacts.metadataJson, "utf8");
-  const response = await undiciRequest(`${uploadBase}?name=${encodeURIComponent("release-metadata.json")}`, {
+  const workflowUrl = `${apiBase}/repos/${encodedRepository}/actions/workflows/${encodeURIComponent(SHELL_RELEASE_WORKFLOW)}/dispatches`;
+  const dispatch = await httpJson<GitHubWorkflowDispatch>(workflowUrl, {
     method: "POST",
-    headers: {
-      ...headers,
-      "content-type": "application/json",
-      "content-length": String(assetBody.byteLength)
+    headers,
+    body: {
+      ref: options.targetCommitish,
+      inputs: {
+        app_key: options.artifacts.appKey,
+        build_version: options.artifacts.version,
+        build_commit: options.artifacts.commit,
+        build_timestamp: options.artifacts.timestamp,
+        deployment_environment: options.artifacts.environment
+      }
     },
-    body: assetBody
+    timeoutMs: 30_000
   });
-  const responseText = await response.body.text();
-  if (response.statusCode < 200 || response.statusCode >= 300) {
-    throw new Error(
-      `GitHub request failed while uploading metadata for shell build release ${options.artifacts.tag}: HTTP ${response.statusCode} ${truncate(responseText, 700)}`
-    );
-  }
+  expectGitHubSuccess(dispatch, `dispatch ${SHELL_RELEASE_WORKFLOW} for ${options.artifacts.tag}`);
+  const workflowRunId = requireWorkflowRunId(dispatch.payload);
+  const pollIntervalMs = options.pollIntervalMs ?? 5_000;
+  const timeoutMs = options.timeoutMs ?? 20 * 60 * 1_000;
+  const deadline = Date.now() + timeoutMs;
+  let workflowRunUrl = dispatch.payload.html_url ?? "";
 
-  return {
-    assetName: "release-metadata.json",
-    environment: options.artifacts.environment,
-    releaseId,
-    repository: options.artifacts.repository,
-    tag: options.artifacts.tag,
-    version: options.artifacts.version
-  };
+  while (Date.now() < deadline) {
+    const run = await httpJson<GitHubWorkflowRun>(
+      `${apiBase}/repos/${encodedRepository}/actions/runs/${workflowRunId}`,
+      { headers, timeoutMs: 30_000 }
+    );
+    expectGitHubSuccess(run, `read shell release workflow run ${workflowRunId}`);
+    workflowRunUrl = run.payload.html_url ?? workflowRunUrl;
+    if (run.payload.status === "completed") {
+      if (run.payload.conclusion !== "success") {
+        throw new Error(
+          `Shell release workflow ${workflowRunId} completed with conclusion '${run.payload.conclusion ?? "unknown"}'.`
+        );
+      }
+      return {
+        conclusion: "success",
+        environment: options.artifacts.environment,
+        repository: options.artifacts.repository,
+        tag: options.artifacts.tag,
+        version: options.artifacts.version,
+        workflowFile: SHELL_RELEASE_WORKFLOW,
+        workflowRunId,
+        workflowRunUrl
+      };
+    }
+    await delay(pollIntervalMs);
+  }
+  throw new Error(`Shell release workflow ${workflowRunId} did not complete within ${timeoutMs}ms.`);
 }
 
 function githubHeaders(token: string): Record<string, string> {
@@ -295,11 +292,15 @@ function expectGitHubSuccess(
   );
 }
 
-function requireReleaseId(release: GitHubRelease): number {
-  if (typeof release.id !== "number" || !Number.isFinite(release.id)) {
-    throw new Error("GitHub shell release response did not include a release id.");
+function requireWorkflowRunId(dispatch: GitHubWorkflowDispatch): number {
+  if (typeof dispatch.workflow_run_id !== "number" || !Number.isFinite(dispatch.workflow_run_id)) {
+    throw new Error("GitHub shell release workflow dispatch did not include a workflow run id.");
   }
-  return release.id;
+  return dispatch.workflow_run_id;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
 }
 
 function trustedWorkspacePath(path: string): string {
