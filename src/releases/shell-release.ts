@@ -234,6 +234,10 @@ export async function publishShellBuildRelease(options: {
       `${apiBase}/repos/${encodedRepository}/actions/runs/${workflowRunId}`,
       { headers, timeoutMs: 30_000 }
     );
+    if (run.statusCode === 404) {
+      await delay(pollIntervalMs);
+      continue;
+    }
     expectGitHubSuccess(run, `read shell release workflow run ${workflowRunId}`);
     workflowRunUrl = run.payload.html_url ?? workflowRunUrl;
     if (run.payload.status === "completed") {
