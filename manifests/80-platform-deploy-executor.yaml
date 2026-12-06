@@ -142,7 +142,7 @@ spec:
   template:
     metadata:
       annotations:
-        platform.suncoast.systems/restart-revision: "2026-12-05-shell-release-publisher"
+        platform.suncoast.systems/restart-revision: "2026-12-06-shell-release-run-visibility"
         reloader.stakater.com/auto: "true"
       labels:
         app: platform-deploy-executor
@@ -167,7 +167,7 @@ spec:
             - name: vault-secrets
               mountPath: /vault-secrets
         - name: platform-deploy-executor
-          image: "ghcr.io/dotcomrow/platform-deploy-executor:ts-20261206-011603"
+          image: "ghcr.io/dotcomrow/platform-deploy-executor:ts-20261206-162950"
           imagePullPolicy: Always
           resources:
             requests:
