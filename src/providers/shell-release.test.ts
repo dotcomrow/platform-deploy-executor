@@ -98,3 +98,62 @@ test("dispatches the isolated release workflow and waits for success", async () 
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+test("retries when a dispatched workflow run is not immediately visible", async () => {
+  let runLookups = 0;
+  const server = createServer(async (request, response) => {
+    await readRequestBody(request);
+    if (request.method === "POST" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/actions/workflows/publish-shell-release.yml/dispatches") {
+      json(response, 200, {
+        workflow_run_id: 43,
+        html_url: "https://github.com/dotcomrow/cloudflare-shell-template-app/actions/runs/43"
+      });
+      return;
+    }
+    if (request.method === "GET" && request.url === "/repos/dotcomrow/cloudflare-shell-template-app/actions/runs/43") {
+      runLookups += 1;
+      if (runLookups === 1) {
+        json(response, 404, { message: "Not Found" });
+        return;
+      }
+      json(response, 200, {
+        id: 43,
+        status: "completed",
+        conclusion: "success",
+        html_url: "https://github.com/dotcomrow/cloudflare-shell-template-app/actions/runs/43"
+      });
+      return;
+    }
+    json(response, 404, { message: "not found" });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+
+  const artifacts: ShellReleaseArtifacts = {
+    appKey: "www",
+    commit: "abcdef123456",
+    environment: "preview",
+    repository: "dotcomrow/cloudflare-shell-template-app",
+    tag: "shell-build-preview-test",
+    timestamp: "2026-12-05T20:00:00Z",
+    version: "preview-test"
+  };
+
+  try {
+    const result = await publishShellBuildRelease({
+      artifacts,
+      githubApiBase: `http://127.0.0.1:${address.port}`,
+      githubToken: "test-token",
+      targetCommitish: "prod",
+      pollIntervalMs: 1,
+      timeoutMs: 1_000
+    });
+
+    assert.equal(result.workflowRunId, 43);
+    assert.equal(runLookups, 2);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
