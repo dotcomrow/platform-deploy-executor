@@ -167,7 +167,7 @@ spec:
             - name: vault-secrets
               mountPath: /vault-secrets
         - name: platform-deploy-executor
-          image: "ghcr.io/dotcomrow/platform-deploy-executor:ts-20261206-162950"
+          image: "ghcr.io/dotcomrow/platform-deploy-executor:latest"
           imagePullPolicy: Always
           resources:
             requests:
