@@ -11,6 +11,8 @@ export type ResolvedDeployValues = {
   orgName: string;
   realm: "internal" | "external";
   domain: string;
+  productionHostname: string;
+  previewHostname: string;
   appAuthGatewayUrl: string;
   appAuthGatewayAdminUrl: string;
   appAuthBaseUrlProduction: string;
@@ -40,6 +42,8 @@ export function resolveDeployValues(request: DeployRequest, secrets: TerraformCl
   const projectSlug = slugify(projectName) || "app";
   const realm = request.keycloak_realm;
   const domain = request.domain.trim() || "suncoast.systems";
+  const productionHostname = request.production_hostname.trim();
+  const previewHostname = request.preview_hostname.trim();
   const defaultAuthGatewayUrl = realm === "internal" ? "https://login-internal.suncoast.systems" : "https://login.suncoast.systems";
   const keycloakAuthHost = stripProtocolAndPath(request.keycloak_auth_host.trim() || "auth-origin.suncoast.systems");
   const cacheRefreshAuthIssuer = `https://${keycloakAuthHost}/realms/${realm}`;
@@ -53,10 +57,12 @@ export function resolveDeployValues(request: DeployRequest, secrets: TerraformCl
     orgName: request.terraform_cloud_organization || secrets.tfeOrganization || sourceOwner || "suncoast-systems",
     realm,
     domain,
+    productionHostname,
+    previewHostname,
     appAuthGatewayUrl: trimTrailingSlash(request.app_auth_gateway_url.trim() || defaultAuthGatewayUrl),
     appAuthGatewayAdminUrl: trimTrailingSlash(request.app_auth_gateway_admin_url.trim() || defaultAuthGatewayUrl),
-    appAuthBaseUrlProduction: request.production_url.trim() || `https://${request.app_key}.${domain}`,
-    appAuthBaseUrlPreview: request.preview_url.trim() || `https://${request.app_key}-preview.${domain}`,
+    appAuthBaseUrlProduction: request.production_url.trim() || `https://${productionHostname || `${projectName}.${domain}`}`,
+    appAuthBaseUrlPreview: request.preview_url.trim() || `https://${previewHostname || `${projectName}-preview.${domain}`}`,
     appAuthSlugProduction: request.app_auth_slug_production.trim() || projectSlug,
     appAuthSlugPreview: request.app_auth_slug_preview.trim() || `${projectSlug}-preview`,
     keycloakAuthHost,
@@ -100,6 +106,8 @@ export function workspaceVars(options: {
     tv("project_name", options.values.projectName, "project name"),
     tv("org_name", options.values.orgName, "organization name"),
     tv("domain", options.values.domain, "application domain"),
+    tv("worker_production_hostname", options.values.productionHostname, "production Worker custom hostname"),
+    tv("worker_preview_hostname", options.values.previewHostname, "preview Worker custom hostname"),
     tv("manage_d1_resources", String(ownsSharedResources), "manage Cloudflare D1 resources", true),
     tv("manage_r2_resources", String(ownsSharedResources), "manage Cloudflare R2 resources", true),
     tv("directus_client_lookup_from_vault", "true", "resolve Directus client credentials from Vault", true),
