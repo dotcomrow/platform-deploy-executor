@@ -31,7 +31,13 @@ export async function buildShellArtifacts(options: {
   sourceDir: string;
   openObserveBrowserRumVersion: string;
   enableOpenObserveSourceMaps: boolean;
-  stageFlutterWeb?: boolean;
+  flutterWeb?: {
+    app: string;
+    channel: "preview" | "production";
+    origin: string;
+    authGateway: string;
+    authSlug: string;
+  };
   logFile: string;
   secrets?: string[];
 }): Promise<BuildArtifactsResult> {
@@ -68,10 +74,18 @@ export async function buildShellArtifacts(options: {
     timeoutMs: 30 * 60 * 1000
   });
 
-  if (options.stageFlutterWeb && await packageScriptExists(options.sourceDir, "cf:stage-flutter-web")) {
-    await appendFile(options.logFile, "[executor] Building Flutter browser assets for Internal Preview.\n", "utf8");
+  const flutterWeb = options.flutterWeb;
+  if (flutterWeb && await packageScriptExists(options.sourceDir, "cf:stage-flutter-web")) {
+    await appendFile(options.logFile, "[executor] Checking the app profile for Flutter web staging.\n", "utf8");
     await runCommand("npm", ["run", "cf:stage-flutter-web"], {
       cwd: options.sourceDir,
+      env: {
+        SUNCOAST_WEB_APP: flutterWeb.app,
+        SUNCOAST_WEB_CHANNEL: flutterWeb.channel,
+        SUNCOAST_WEB_ORIGIN: flutterWeb.origin,
+        SUNCOAST_WEB_AUTH_GATEWAY: flutterWeb.authGateway,
+        SUNCOAST_WEB_AUTH_SLUG: flutterWeb.authSlug,
+      },
       logFile: options.logFile,
       secrets: options.secrets,
       timeoutMs: 20 * 60 * 1000

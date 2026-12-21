@@ -144,10 +144,13 @@ export class TerraformCloudProvider implements DeployStepProvider {
         sourceDir,
         openObserveBrowserRumVersion: request.openobserve_browser_rum_version,
         enableOpenObserveSourceMaps: shouldStageOpenObserveSourceMaps,
-        stageFlutterWeb: step.action === "deploy"
-          && step.target === "preview"
-          && request.app_key === "internal"
-          && request.keycloak_realm === "internal",
+        flutterWeb: step.action === "deploy" ? {
+          app: request.app_key.trim(),
+          channel: step.target,
+          origin: step.target === "preview" ? values.appAuthBaseUrlPreview : values.appAuthBaseUrlProduction,
+          authGateway: values.appAuthGatewayUrl,
+          authSlug: step.target === "preview" ? values.appAuthSlugPreview : values.appAuthSlugProduction
+        } : undefined,
         logFile,
         secrets: secrets.redactedValues
       });
