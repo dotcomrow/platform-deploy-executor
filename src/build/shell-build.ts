@@ -31,6 +31,7 @@ export async function buildShellArtifacts(options: {
   sourceDir: string;
   openObserveBrowserRumVersion: string;
   enableOpenObserveSourceMaps: boolean;
+  stageFlutterWeb?: boolean;
   logFile: string;
   secrets?: string[];
 }): Promise<BuildArtifactsResult> {
@@ -66,6 +67,16 @@ export async function buildShellArtifacts(options: {
     secrets: options.secrets,
     timeoutMs: 30 * 60 * 1000
   });
+
+  if (options.stageFlutterWeb && await packageScriptExists(options.sourceDir, "cf:stage-flutter-web")) {
+    await appendFile(options.logFile, "[executor] Building Flutter browser assets for Internal Preview.\n", "utf8");
+    await runCommand("npm", ["run", "cf:stage-flutter-web"], {
+      cwd: options.sourceDir,
+      logFile: options.logFile,
+      secrets: options.secrets,
+      timeoutMs: 20 * 60 * 1000
+    });
+  }
 
   const terraformOpenNext = join(options.sourceDir, "terraform", ".open-next");
   await rm(terraformOpenNext, { recursive: true, force: true });
