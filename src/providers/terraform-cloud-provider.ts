@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { config } from "../config.js";
 import { tail } from "../lib/command.js";
@@ -35,11 +35,10 @@ export class TerraformCloudProvider implements DeployStepProvider {
     const request = context.request;
     const step = context.step;
     const ref = sourceRefFor(request, step);
-    const operationDir = join(config.workspaceRoot, request.operation_id, step.name);
+    await mkdir(config.workspaceRoot, { recursive: true });
+    const operationDir = await mkdtemp(join(config.workspaceRoot, "deployment-"));
     const sourceDir = join(operationDir, "source");
     const logFile = join(operationDir, "platform-deploy.log");
-    await rm(operationDir, { recursive: true, force: true });
-    await mkdir(operationDir, { recursive: true });
     const stage = (message: string, result: Record<string, unknown> = {}) => appendStage(logFile, message, context, result);
 
     try {
@@ -144,6 +143,13 @@ export class TerraformCloudProvider implements DeployStepProvider {
         sourceDir,
         openObserveBrowserRumVersion: request.openobserve_browser_rum_version,
         enableOpenObserveSourceMaps: shouldStageOpenObserveSourceMaps,
+        flutterWeb: step.action === "deploy" ? {
+          app: request.app_key.trim(),
+          channel: step.target,
+          origin: step.target === "preview" ? values.appAuthBaseUrlPreview : values.appAuthBaseUrlProduction,
+          authGateway: values.appAuthGatewayUrl,
+          authSlug: step.target === "preview" ? values.appAuthSlugPreview : values.appAuthSlugProduction
+        } : undefined,
         logFile,
         secrets: secrets.redactedValues
       });
