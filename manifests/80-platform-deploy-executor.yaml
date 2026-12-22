@@ -201,6 +201,8 @@ spec:
               value: "http://platform-deploy-executor.directus.svc.cluster.local:8080"
             - name: WORKSPACE_ROOT
               value: "/workspace/platform-deploy-executor"
+            - name: NATIVE_APP_SOURCES
+              value: '{"internal":"dotcomrow/internal-application-mfe"}'
             - name: OPENOBSERVE_BROWSER_RUM_CACHE_DIR
               value: "/workspace/cache/openobserve-browser-rum"
             - name: DEFAULT_OPENOBSERVE_SOURCEMAPS_ENABLED
