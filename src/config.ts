@@ -52,7 +52,7 @@ const envSchema = z.object({
   WORKSPACE_ROOT: z.string().default("/tmp/platform-deploy-executor-workspace"),
   OPENOBSERVE_BROWSER_RUM_CACHE_DIR: z.string().default("/tmp/platform-deploy-executor-cache/openobserve-browser-rum"),
   NATIVE_APP_SOURCES: z.string().default("{}"),
-  NATIVE_APP_SOURCE_TOKEN_VAULT_PATH: z.string().default("secret/data/platform-deploy-service/native-app-source-token"),
+  NATIVE_APP_SOURCE_TOKEN_VAULT_PATH: z.string().default("secret/data/native-app-source-token"),
   DEFAULT_OPENOBSERVE_SOURCEMAPS_ENABLED: z.string().default("true"),
   DEFAULT_OPENOBSERVE_SOURCEMAP_UPLOAD_URL: z.string().default("http://openobserve-router.openobserve.svc.cluster.local:5080"),
   DEFAULT_OPENOBSERVE_SOURCEMAP_ORG: z.string().default("default"),

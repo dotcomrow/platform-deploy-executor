@@ -54,6 +54,10 @@ spec:
                 capabilities = ["read"]
               }
 
+              path "secret/data/native-app-source-token" {
+                capabilities = ["read"]
+              }
+
               path "secret/data/auth-gateway-admin-api" {
                 capabilities = ["read"]
               }
@@ -203,6 +207,8 @@ spec:
               value: "/workspace/platform-deploy-executor"
             - name: NATIVE_APP_SOURCES
               value: '{"internal":"dotcomrow/internal-application-mfe"}'
+            - name: NATIVE_APP_SOURCE_TOKEN_VAULT_PATH
+              value: "secret/data/native-app-source-token"
             - name: OPENOBSERVE_BROWSER_RUM_CACHE_DIR
               value: "/workspace/cache/openobserve-browser-rum"
             - name: DEFAULT_OPENOBSERVE_SOURCEMAPS_ENABLED

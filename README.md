@@ -76,7 +76,7 @@ Health and contract endpoints:
   shell build. Repositories outside this map use the existing shell-only build.
 - `NATIVE_APP_SOURCE_TOKEN_VAULT_PATH`: dedicated Contents-read credential
   for those app source repositories. The default is
-  `secret/data/platform-deploy-service/native-app-source-token`, field `value`.
+  `secret/data/native-app-source-token`, field `value`.
   The credential is passed only to the checkout step. Keep the shell GitHub
   App installation scoped to the shell.
 - `TFE_TOKEN_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`
