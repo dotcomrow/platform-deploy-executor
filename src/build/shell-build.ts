@@ -2,6 +2,7 @@ import { appendFile, cp, mkdir, mkdtemp, readFile, readdir, rm, stat } from "nod
 import { join } from "node:path";
 import { config } from "../config.js";
 import { runCommand } from "../lib/command.js";
+import { vaultValue } from "../lib/vault.js";
 
 export type BuildMetadata = {
   version: string;
@@ -41,6 +42,26 @@ export async function buildShellArtifacts(options: {
   logFile: string;
   secrets?: string[];
 }): Promise<BuildArtifactsResult> {
+  const flutterWeb = options.flutterWeb;
+  if (flutterWeb && Object.hasOwn(config.nativeAppSources, flutterWeb.app)) {
+    const script = join(options.sourceDir, "scripts", "prepare-native-app.mjs");
+    // Earlier shell revisions still embed the app, so executor-first rollout remains compatible.
+    if (await stat(script).then(value => value.isFile(), () => false)) {
+      const token = await vaultValue(config.nativeAppSourceTokenVaultPath, "value");
+      await runCommand("node", [script, flutterWeb.app], {
+        cwd: options.sourceDir,
+        env: {
+          SUNCOAST_NATIVE_APP_SOURCES: JSON.stringify({
+            [flutterWeb.app]: config.nativeAppSources[flutterWeb.app]
+          }),
+          SUNCOAST_NATIVE_APP_SOURCE_TOKEN: token
+        },
+        logFile: options.logFile,
+        secrets: [...(options.secrets ?? []), token],
+        timeoutMs: 3 * 60 * 1000
+      });
+    }
+  }
   const hasSourceMapStageScript = await packageScriptExists(options.sourceDir, "openobserve:sourcemaps:stage");
   const sourceMapsEnabled = options.enableOpenObserveSourceMaps && hasSourceMapStageScript;
   if (options.enableOpenObserveSourceMaps && !hasSourceMapStageScript) {
@@ -74,7 +95,6 @@ export async function buildShellArtifacts(options: {
     timeoutMs: 30 * 60 * 1000
   });
 
-  const flutterWeb = options.flutterWeb;
   if (flutterWeb && await packageScriptExists(options.sourceDir, "cf:stage-flutter-web")) {
     await appendFile(options.logFile, "[executor] Checking the app profile for Flutter web staging.\n", "utf8");
     await runCommand("npm", ["run", "cf:stage-flutter-web"], {

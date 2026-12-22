@@ -71,6 +71,14 @@ Health and contract endpoints:
   monitor only `publish-shell-release.yml`. It does not require `Contents:
   write` or `Workflows: write`; the executor never enables or disables
   workflows.
+- `NATIVE_APP_SOURCES`: trusted JSON map of app keys to GitHub repositories.
+  The executor stages the chosen app from its reviewed `prod` ref before the
+  shell build. Repositories outside this map use the existing shell-only build.
+- `NATIVE_APP_SOURCE_TOKEN_VAULT_PATH`: dedicated Contents-read credential
+  for those app source repositories. The default is
+  `secret/data/platform-deploy-service/native-app-source-token`, field `value`.
+  The credential is passed only to the checkout step. Keep the shell GitHub
+  App installation scoped to the shell.
 - `TFE_TOKEN_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`
 - `TFE_AGENT_POOL_ID_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`
 - `TFE_ORGANIZATION_VAULT_PATH`: defaults to `secret/data/platform-deploy-service`
