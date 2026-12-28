@@ -1,6 +1,7 @@
 {
   "name": "platform-deploy-executor",
   "version": "1.0.0",
+  "license": "AGPL-3.0-only",
   "description": "Internal executor for platform app deployment steps orchestrated by NiFi",
   "type": "module",
   "scripts": {
